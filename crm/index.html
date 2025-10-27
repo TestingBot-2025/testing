@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>STRATECH CRM Chat</title>
+  <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+  <script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
+  <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+  <style>
+    body { background-color: #0f172a; color: #fff; }
+    .chat-bubble {
+      padding: 10px 14px;
+      border-radius: 1rem;
+      margin: 6px 0;
+      max-width: 75%;
+      word-wrap: break-word;
+    }
+    .user { background: #1e3a8a; align-self: flex-end; }
+    .bot { background: #475569; align-self: flex-start; }
+    .scrollable { overflow-y: auto; height: 70vh; }
+  </style>
+</head>
+<body class="flex flex-col items-center p-6">
+  <header class="w-full max-w-5xl flex justify-between items-center mb-6">
+    <h1 class="text-3xl font-bold">🤖 STRATECH CRM</h1>
+    <button id="refreshChats" class="bg-blue-600 px-4 py-2 rounded-lg hover:bg-blue-700">🔄 Actualizar</button>
+  </header>
+
+  <main class="w-full max-w-5xl grid grid-cols-12 gap-6">
+    <!-- Panel de usuarios -->
+    <section class="col-span-3 bg-gray-800 p-4 rounded-2xl">
+      <h2 class="text-lg font-semibold mb-3">👥 Chats activos</h2>
+      <ul id="userList" class="space-y-2 overflow-y-auto h-[70vh]">
+        <li class="text-gray-400 text-sm">Cargando usuarios...</li>
+      </ul>
+    </section>
+
+    <!-- Panel de chat -->
+    <section class="col-span-6 bg-gray-900 rounded-2xl flex flex-col">
+      <div id="chatHeader" class="border-b border-gray-700 p-4 text-sm text-gray-400">
+        Selecciona un chat para comenzar
+      </div>
+      <div id="chatWindow" class="flex-1 p-4 flex flex-col scrollable"></div>
+      <div class="p-4 flex gap-2 border-t border-gray-700">
+        <input id="msgInput" class="flex-1 p-2 rounded-lg text-black" placeholder="Escribe un mensaje...">
+        <button id="sendMsg" class="bg-blue-600 px-4 py-2 rounded-lg hover:bg-blue-700">Enviar</button>
+      </div>
+    </section>
+
+    <!-- Panel derecho (admin) -->
+    <section class="col-span-3 bg-gray-800 p-4 rounded-2xl">
+      <h2 class="text-lg font-semibold mb-4">⚙️ Herramientas</h2>
+      <div class="space-y-3">
+        <button id="genInforme" class="w-full bg-green-600 py-2 rounded-lg hover:bg-green-700">📊 Generar Informe</button>
+        <button id="reloadContacts" class="w-full bg-yellow-600 py-2 rounded-lg hover:bg-yellow-700">📇 Recargar Contactos</button>
+        <button id="openDashboard" class="w-full bg-indigo-600 py-2 rounded-lg hover:bg-indigo-700">📈 Dashboards</button>
+      </div>
+      <div class="mt-6">
+        <h3 class="font-semibold mb-2">📋 Información del contacto</h3>
+        <div id="contactInfo" class="text-sm text-gray-300 space-y-1">Sin selección</div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="mt-6 text-gray-400 text-sm">
+    STRATECH © 2025 — Integración SysAid + IA + WhatsApp
+  </footer>
+
+  <script>
+    const API_URL = "http://localhost:3000/api"; // tu bot local
+
+    const userList = document.getElementById("userList");
+    const chatWindow = document.getElementById("chatWindow");
+    const msgInput = document.getElementById("msgInput");
+    const sendBtn = document.getElementById("sendMsg");
+    const chatHeader = document.getElementById("chatHeader");
+    const contactInfo = document.getElementById("contactInfo");
+
+    let selectedUser = null;
+
+    async function loadUsers() {
+      const res = await axios.get(API_URL + "/users");
+      const users = res.data || [];
+      userList.innerHTML = "";
+      users.forEach(u => {
+        const li = document.createElement("li");
+        li.className = "p-2 bg-gray-700 rounded-lg cursor-pointer hover:bg-gray-600";
+        li.textContent = `${u.nombre || 'Usuario'} (${u.id})`;
+        li.onclick = () => openChat(u);
+        userList.appendChild(li);
+      });
+    }
+
+    async function openChat(user) {
+      selectedUser = user;
+      chatHeader.textContent = `💬 Chat con ${user.nombre || user.id}`;
+      contactInfo.innerHTML = `
+        <p><strong>Empresa:</strong> ${user.empresa || '-'}</p>
+        <p><strong>Correo:</strong> ${user.correo || '-'}</p>
+        <p><strong>Ticket:</strong> ${user.ticket || '-'}</p>
+        <p><strong>Última:</strong> ${user.fecha || '-'}</p>
+      `;
+      const res = await axios.get(API_URL + "/messages/" + user.id);
+      chatWindow.innerHTML = "";
+      res.data.forEach(msg => {
+        const div = document.createElement("div");
+        div.className = "chat-bubble " + (msg.sender === "bot" ? "bot" : "user");
+        div.textContent = msg.text;
+        chatWindow.appendChild(div);
+      });
+      chatWindow.scrollTop = chatWindow.scrollHeight;
+    }
+
+    async function sendMessage() {
+      if (!selectedUser) return alert("Selecciona un chat primero");
+      const text = msgInput.value.trim();
+      if (!text) return;
+      await axios.post(API_URL + "/send", { userId: selectedUser.id, text });
+      msgInput.value = "";
+      openChat(selectedUser);
+    }
+
+    // Botones de control
+    document.getElementById("refreshChats").onclick = loadUsers;
+    document.getElementById("sendMsg").onclick = sendMessage;
+    document.getElementById("genInforme").onclick = () => axios.post(API_URL + "/informe");
+    document.getElementById("reloadContacts").onclick = () => axios.post(API_URL + "/reload");
+    document.getElementById("openDashboard").onclick = () => window.open("https://app.powerbi.com/");
+
+    loadUsers();
+  </script>
+</body>
+</html>
